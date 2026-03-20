@@ -17,6 +17,14 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include QMK_KEYBOARD_H
+#include "raw_hid.h"
+
+enum custom_keycodes {
+    TRK_NRM = QK_KB_0,
+    TRK_SNP,
+    TRK_SCR,
+    TRK_TXT,
+};
 
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 
@@ -78,7 +86,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
      * ,-----------------------------------------------------.                    ,-----------------------------------------------------.
      * |  Boot  | F11  | F12  |      |      |      |                    |      |      |      |      |      |      |
      * |--------+------+------+------+------+------|                    |------+------+------+------+------+------|
-     * | CpsWrd |      |      |      |      |      |                    |      |      |      |      |      |Mouse |
+     * | CpsWrd |      |      |      |      |      |                    | TrkN | TrkS | TrkSc| TrkT |      |Mouse |
      * |--------+------+------+------+------+------|                    |------+------+------+------+------+------|
      * |        |      |      |      |      |      |                    |      |      |      |      |      |      |
      * `--------+------+------+------+------+------+------.      ,------+------+------+------+------+------+------'
@@ -87,7 +95,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
      */
     [3] = LAYOUT_split_3x6_3(
         QK_BOOT, KC_F11,  KC_F12,  XXXXXXX, XXXXXXX, XXXXXXX,                     XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX,
-        CW_TOGG, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX,                     XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, TG(4),
+        CW_TOGG, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX,                     TRK_NRM, TRK_SCR, TRK_SNP, TRK_TXT, XXXXXXX, TG(4),
         XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX,                     XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX,
                                             KC_LGUI, _______, KC_SPC,     KC_ENT,  _______, KC_RALT
     ),
@@ -231,11 +239,39 @@ bool oled_task_user(void) {
     }
     return false;
 }
+#endif // OLED_ENABLE
 
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
+#ifdef RAW_ENABLE
+    switch (keycode) {
+        case TRK_NRM:
+        case TRK_SNP:
+        case TRK_SCR:
+        case TRK_TXT:
+            if (record->event.pressed) {
+                uint8_t mode = 0;
+                switch (keycode) {
+                    case TRK_NRM: mode = 0; break;
+                    case TRK_SNP: mode = 1; break;
+                    case TRK_SCR: mode = 2; break;
+                    case TRK_TXT: mode = 3; break;
+                    default: break;
+                }
+                uint8_t data[32] = {0};
+                data[0] = 0xCC;
+                data[1] = 0x0A;
+                data[2] = mode;
+                raw_hid_send(data, sizeof(data));
+            }
+            return false;
+        default:
+            break;
+    }
+#endif
+#ifdef OLED_ENABLE
     if (record->event.pressed) {
         last_kp = timer_read32();
     }
+#endif
     return true;
 }
-#endif // OLED_ENABLE
