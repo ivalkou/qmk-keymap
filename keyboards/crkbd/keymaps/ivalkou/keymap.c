@@ -18,6 +18,9 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #include QMK_KEYBOARD_H
 #include "raw_hid.h"
+#include "transactions.h"
+
+static uint8_t trk_mode = 0;
 
 enum custom_keycodes {
     TRK_NRM = QK_KB_0,
@@ -228,6 +231,16 @@ void oled_render_slave(void) {
     oled_write_P(PSTR("YUIOP"), false);
     oled_write_ln_P(PSTR("HJKL"), false);
     oled_write_ln_P(PSTR("NM"), false);
+
+    oled_write_ln_P(PSTR(""), false);
+    oled_write_P(PSTR("-----"), false);
+    switch (trk_mode) {
+        case 0: oled_write_P(PSTR("Norml"), false); break;
+        case 1: oled_write_P(PSTR("Snipr"), false); break;
+        case 2: oled_write_P(PSTR("Scrol"), false); break;
+        case 3: oled_write_P(PSTR("Text "), false); break;
+        default: oled_write_P(PSTR("  ?  "), false); break;
+    }
 }
 
 bool oled_task_user(void) {
@@ -240,6 +253,25 @@ bool oled_task_user(void) {
     return false;
 }
 #endif // OLED_ENABLE
+
+void trk_mode_sync_handler(uint8_t in_buflen, const void *in_data, uint8_t out_buflen, void *out_data) {
+    trk_mode = *(const uint8_t *)in_data;
+}
+
+void keyboard_post_init_user(void) {
+    transaction_register_rpc(USER_TRK_MODE_SYNC, trk_mode_sync_handler);
+}
+
+void housekeeping_task_user(void) {
+    if (is_keyboard_master()) {
+        static uint8_t last_synced = 0xFF;
+        if (trk_mode != last_synced) {
+            if (transaction_rpc_send(USER_TRK_MODE_SYNC, sizeof(trk_mode), &trk_mode)) {
+                last_synced = trk_mode;
+            }
+        }
+    }
+}
 
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
 #ifdef RAW_ENABLE
@@ -257,6 +289,7 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
                     case TRK_TXT: mode = 3; break;
                     default: break;
                 }
+                trk_mode = mode;
                 uint8_t data[32] = {0};
                 data[0] = 0xCC;
                 data[1] = 0x0A;
