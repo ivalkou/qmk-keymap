@@ -27,18 +27,38 @@ qmk compile -kb ergohaven/trackball -km v1
 
 Файл прошивки появится в корне этого репо.
 
-## macOS: переключение режимов трекбола с Corne
+## macOS: переключение режимов трекбола (hid-relay)
 
-На macOS LED-индикаторы NumLock/ScrollLock не работают, поэтому трекбол не может определить текущий режим стандартным способом. Решение — relay через macOS companion app.
+На macOS LED-индикаторы NumLock/ScrollLock не работают, поэтому трекбол не может определить текущий режим стандартным способом. Решение — relay через macOS companion app **hid-relay**.
+
+**Два канала** (работают одинаково для трекбола, можно использовать одновременно):
+
+| Канал | Клавиатура | Что отправляется |
+|-------|------------|------------------|
+| **RAW HID** | QMK/VIAL Corne (если подключена) | `USER 0`–`USER 3` → пакет `[0xCC, 0x0A, mode]` |
+| **F-клавиши** | Любая (в т.ч. ZMK) | **F20**–**F23** → тот же режим по HID |
 
 ### Как это работает
 
-1. В прошивке Corne определены кейкоды `TRK_NRM` / `TRK_SNP` / `TRK_SCR` / `TRK_TXT` (диапазон `QK_KB_0`–`QK_KB_3`).
-2. При нажатии кейкода Corne отправляет RAW HID пакет `[0xCC, 0x0A, mode]`.
-3. Демон **hid-relay** на macOS перехватывает пакет и пересылает его трекболу как `[0xCD, 0x0A, mode]`.
-4. Трекбол переключает режим.
+1. **Corne (QMK):** в прошивке заданы `TRK_*` = `QK_KB_0`–`QK_KB_3`. При нажатии отправляется RAW HID `[0xCC, 0x0A, mode]`.
+2. **Любая клавиатура:** при нажатии **F20**–**F23** hid-relay видит стандартные HID-события клавиатуры и пересылает на трекбол тот же режим.
+3. hid-relay преобразует пакет в `[0xCD, 0x0A, mode]` и шлёт на трекбол (см. [hid.c](keyboards/ergohaven/hid.c)).
+4. Если Corne не подключена, в логе будет `Corne not found — only F20–F23 relay active`; трекбол и F-клавиши достаточно.
 
-### Назначение клавиш в VIAL
+### F20–F23 (ZMK и другие клавиатуры без RAW HID)
+
+Назначьте в keymap стандартные HID-клавиши:
+
+| Клавиша | Режим трекбола |
+|---------|----------------|
+| F20 | Normal |
+| F21 | Sniper |
+| F22 | Scroll |
+| F23 | Text |
+
+Дополнительная прошивка клавиатуры не нужна. **VIAL** на Corne не мешает этому каналу — мешает только RAW HID; при необходимости можно переключать трекбол через F20–F23, пока открыт VIAL (если эти клавиши есть в раскладке).
+
+### Назначение клавиш в VIAL (Corne, RAW HID)
 
 Откройте VIAL и назначьте нужные режимы на любые клавиши любого слоя:
 
@@ -57,10 +77,15 @@ qmk compile -kb ergohaven/trackball -km v1
 cd companion
 swift build -c release
 
+# Ad-hoc подпись (обязательно для Input Monitoring при запуске через launchd)
+codesign -s - -f .build/release/hid-relay
+
 # Автозапуск при логине
 cp com.ivalkou.hid-relay.plist ~/Library/LaunchAgents/
 launchctl load ~/Library/LaunchAgents/com.ivalkou.hid-relay.plist
 ```
+
+> **После каждой пересборки** нужно повторить `codesign -s - -f` и переназначить бинарник в Input Monitoring — macOS отслеживает разрешения по подписи, и после пересборки хеш меняется.
 
 ### Разрешения macOS
 
@@ -84,8 +109,8 @@ launchctl print user/$(id -u)/com.ivalkou.hid-relay
 
 # Ручной запуск (с выводом в терминал)
 ./companion/.build/release/hid-relay
-# При успешном запуске выведет: "hid-relay: relay Corne → Trackball"
-# При переключении режима: "hid-relay: forwarding mode N to trackball"
+# При успешном запуске: F20–F23 relay enabled; при наличии Corne — RAW HID relay
+# При переключении: "forwarding mode N to trackball (RAW HID)" или "(F-key)"
 ```
 
 ### Управление демоном
