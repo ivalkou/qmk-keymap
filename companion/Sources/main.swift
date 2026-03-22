@@ -26,6 +26,11 @@ private func matching(vid: Int, pid: Int) -> CFDictionary {
 
 private var managers: [IOHIDManager] = []
 
+private let removalCallback: IOHIDDeviceCallback = { context, result, sender, device in
+    fputs("hid-relay: device disconnected, exiting for restart\n", stderr)
+    exit(0)
+}
+
 private func findDevice(vid: Int, pid: Int, label: String) -> IOHIDDevice? {
     let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
     IOHIDManagerSetDeviceMatching(manager, matching(vid: vid, pid: pid))
@@ -36,6 +41,7 @@ private func findDevice(vid: Int, pid: Int, label: String) -> IOHIDDevice? {
         fputs("hid-relay: \(label) not found (VID \(String(vid, radix: 16)) PID \(String(pid, radix: 16)))\n", stderr)
         return nil
     }
+    IOHIDManagerRegisterDeviceRemovalCallback(manager, removalCallback, nil)
     managers.append(manager)
     return dev
 }
@@ -57,7 +63,8 @@ private func forward(to trackball: IOHIDDevice, report: UnsafeMutablePointer<UIn
         return IOHIDDeviceSetReport(trackball, kIOHIDReportTypeOutput, 0, base, kReportSize)
     }
     if r != kIOReturnSuccess {
-        fputs("hid-relay: IOHIDDeviceSetReport failed: \(r)\n", stderr)
+        fputs("hid-relay: IOHIDDeviceSetReport failed: \(r), exiting for restart\n", stderr)
+        exit(0)
     }
 }
 
