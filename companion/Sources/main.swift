@@ -1,5 +1,6 @@
 import Foundation
 import IOKit.hid
+import IOKit.pwr_mgt
 
 private let kRelayFrom: UInt8 = 0xCC
 private let kRelayTo: UInt8 = 0xCD
@@ -118,6 +119,41 @@ private func setupKeyboardFKeyRelay(trackball: IOHIDDevice) {
     fputs("hid-relay: F20–F23 keyboard relay enabled\n", stderr)
 }
 
+private let kMsgSystemWillSleep:    UInt32 = 0xe0000280
+private let kMsgCanSystemSleep:    UInt32 = 0xe0000270
+private let kMsgSystemHasPoweredOn: UInt32 = 0xe0000300
+
+private var powerRootPort: io_connect_t = 0
+
+private func setupWakeHandler() {
+    var portRef: IONotificationPortRef?
+    var notifier: io_object_t = 0
+
+    let callback: IOServiceInterestCallback = { _, _, messageType, messageArgument in
+        switch messageType {
+        case kMsgSystemWillSleep, kMsgCanSystemSleep:
+            IOAllowPowerChange(powerRootPort, Int(bitPattern: messageArgument))
+        case kMsgSystemHasPoweredOn:
+            fputs("hid-relay: system woke from sleep, exiting for restart\n", stderr)
+            exit(0)
+        default:
+            break
+        }
+    }
+
+    powerRootPort = IORegisterForSystemPower(nil, &portRef, callback, &notifier)
+    guard powerRootPort != 0, let port = portRef else {
+        fputs("hid-relay: warning: could not register for wake notifications\n", stderr)
+        return
+    }
+    CFRunLoopAddSource(
+        CFRunLoopGetCurrent(),
+        IONotificationPortGetRunLoopSource(port).takeUnretainedValue(),
+        .defaultMode
+    )
+    fputs("hid-relay: registered for sleep/wake notifications\n", stderr)
+}
+
 func main() {
     guard let trackball = findDevice(vid: kTrackballVID, pid: kTrackballPID, label: "Trackball") else {
         exit(1)
@@ -150,6 +186,7 @@ func main() {
         fputs("hid-relay: Corne not found — only F20–F23 relay active\n", stderr)
     }
 
+    setupWakeHandler()
     fputs("hid-relay: relay → Trackball (Ctrl+C to quit)\n", stderr)
     CFRunLoopRun()
 }
