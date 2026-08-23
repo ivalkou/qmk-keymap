@@ -17,17 +17,6 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include QMK_KEYBOARD_H
-#include "raw_hid.h"
-#include "transactions.h"
-
-static uint8_t trk_mode = 0;
-
-enum custom_keycodes {
-    TRK_NRM = QK_KB_0,
-    TRK_SNP,
-    TRK_SCR,
-    TRK_TXT,
-};
 
 const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 
@@ -89,7 +78,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
      * ,-----------------------------------------------------.                    ,-----------------------------------------------------.
      * |  Boot  | F11  | F12  |      |      |      |                    |      |      |      |      |      |      |
      * |--------+------+------+------+------+------|                    |------+------+------+------+------+------|
-     * | CpsWrd |      |      |      |      |      |                    | TrkN | TrkS | TrkSc| TrkT |      |Mouse |
+     * | CpsWrd |      |      |      |      |      |                    |      |      |      |      |      |Mouse |
      * |--------+------+------+------+------+------|                    |------+------+------+------+------+------|
      * |        |      |      |      |      |      |                    |      |      |      |      |      |      |
      * `--------+------+------+------+------+------+------.      ,------+------+------+------+------+------+------'
@@ -98,7 +87,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
      */
     [3] = LAYOUT_split_3x6_3(
         QK_BOOT, KC_F11,  KC_F12,  XXXXXXX, XXXXXXX, XXXXXXX,                     XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX,
-        CW_TOGG, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX,                     TRK_NRM, TRK_SCR, TRK_SNP, TRK_TXT, XXXXXXX, TG(4),
+        CW_TOGG, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX,                     XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, TG(4),
         XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX,                     XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX,
                                             KC_LGUI, _______, KC_SPC,     KC_ENT,  _______, KC_RALT
     ),
@@ -134,10 +123,9 @@ oled_rotation_t oled_init_user(oled_rotation_t rotation) {
 
 static uint32_t anim_timer = 0;
 static uint8_t  anim_frame = 0;
-static uint32_t last_kp    = 0;
 
 void oled_render_anim(void) {
-    bool typing = timer_elapsed32(last_kp) < 800;
+    bool typing = last_matrix_activity_elapsed() < 800;
 
     if (typing) {
         if (timer_elapsed32(anim_timer) > 120) {
@@ -231,16 +219,8 @@ void oled_render_slave(void) {
     oled_write_P(PSTR("YUIOP"), false);
     oled_write_ln_P(PSTR("HJKL"), false);
     oled_write_ln_P(PSTR("NM"), false);
-
     oled_write_ln_P(PSTR(""), false);
-    oled_write_P(PSTR("-----"), false);
-    switch (trk_mode) {
-        case 0: oled_write_P(PSTR("Norml"), false); break;
-        case 1: oled_write_P(PSTR("Snipr"), false); break;
-        case 2: oled_write_P(PSTR("Scrol"), false); break;
-        case 3: oled_write_P(PSTR("Text "), false); break;
-        default: oled_write_P(PSTR("  ?  "), false); break;
-    }
+    oled_render_anim();
 }
 
 bool oled_task_user(void) {
@@ -253,58 +233,3 @@ bool oled_task_user(void) {
     return false;
 }
 #endif // OLED_ENABLE
-
-void trk_mode_sync_handler(uint8_t in_buflen, const void *in_data, uint8_t out_buflen, void *out_data) {
-    trk_mode = *(const uint8_t *)in_data;
-}
-
-void keyboard_post_init_user(void) {
-    transaction_register_rpc(USER_TRK_MODE_SYNC, trk_mode_sync_handler);
-}
-
-void housekeeping_task_user(void) {
-    if (is_keyboard_master()) {
-        static uint8_t last_synced = 0xFF;
-        if (trk_mode != last_synced) {
-            if (transaction_rpc_send(USER_TRK_MODE_SYNC, sizeof(trk_mode), &trk_mode)) {
-                last_synced = trk_mode;
-            }
-        }
-    }
-}
-
-bool process_record_user(uint16_t keycode, keyrecord_t *record) {
-#ifdef RAW_ENABLE
-    switch (keycode) {
-        case TRK_NRM:
-        case TRK_SNP:
-        case TRK_SCR:
-        case TRK_TXT:
-            if (record->event.pressed) {
-                uint8_t mode = 0;
-                switch (keycode) {
-                    case TRK_NRM: mode = 0; break;
-                    case TRK_SNP: mode = 1; break;
-                    case TRK_SCR: mode = 2; break;
-                    case TRK_TXT: mode = 3; break;
-                    default: break;
-                }
-                trk_mode = mode;
-                uint8_t data[32] = {0};
-                data[0] = 0xCC;
-                data[1] = 0x0A;
-                data[2] = mode;
-                raw_hid_send(data, sizeof(data));
-            }
-            return false;
-        default:
-            break;
-    }
-#endif
-#ifdef OLED_ENABLE
-    if (record->event.pressed) {
-        last_kp = timer_read32();
-    }
-#endif
-    return true;
-}

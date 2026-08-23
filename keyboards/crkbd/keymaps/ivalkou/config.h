@@ -32,9 +32,8 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #endif
 
 #define MASTER_LEFT
+#define SPLIT_ACTIVITY_ENABLE
 
 #define USE_SERIAL_PD2
 
 #define OLED_FONT_H "keyboards/crkbd/lib/glcdfont.c"
-
-#define SPLIT_TRANSACTION_IDS_USER USER_TRK_MODE_SYNC
